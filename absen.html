@@ -1,0 +1,801 @@
+﻿<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Absensi Wajah SMK - Beta Tester</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Poppins', sans-serif; background: radial-gradient(circle at top, rgba(59,130,246,0.16), transparent 25%), linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%); }
+        video, canvas { transform: scaleX(-1); }
+        .tab-active { background: #2563eb; color: white; }
+        .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background-color: rgba(148,163,184,0.5); border-radius: 9999px; }
+    </style>
+</head>
+<body class="min-h-screen text-slate-800">
+    <div class="max-w-7xl mx-auto p-4">
+        <div class="rounded-[2rem] border border-white/60 bg-white/90 shadow-2xl backdrop-blur-xl p-6 mb-6">
+            <div class="flex flex-col lg:flex-row justify-between gap-6">
+                <div>
+                    <p class="text-sm uppercase tracking-[0.3em] text-sky-600 font-semibold">Absensi Wajah</p>
+                    <h1 class="text-4xl md:text-5xl font-bold text-slate-900 mt-2">SMK Digital Check-in</h1>
+                    <p class="mt-3 max-w-2xl text-slate-600">Sistem absensi wajah untuk kelas dan siswa. Daftarkan wajah, scan di pagi hari, dan pantau kehadiran dengan rekap harian.</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div class="rounded-3xl bg-slate-50 p-4">
+                        <div class="text-sm text-slate-500">Status AI</div>
+                        <div id="load-status" class="text-2xl font-bold text-slate-900 mt-2">Memuat...</div>
+                    </div>
+                    <div class="rounded-3xl bg-slate-50 p-4">
+                        <div class="text-sm text-slate-500">Zona waktu</div>
+                        <div id="wib-time" class="text-2xl font-semibold text-sky-700 mt-2">--:--:--</div>
+                        <div id="wib-date" class="text-sm text-slate-500 mt-1">Memuat...</div>
+                    </div>
+                    <div class="rounded-3xl bg-slate-50 p-4">
+                        <div class="text-sm text-slate-500">Jam Absen</div>
+                        <div id="status-jam" class="text-2xl font-semibold text-slate-700 mt-2">Memuat...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-stretch gap-3 mb-6">
+            <button onclick="switchTab('absen')" id="tab-absen" class="tab-active px-6 py-3 rounded-3xl font-semibold transition">Absen Masuk</button>
+            <button onclick="switchTab('daftar')" id="tab-daftar" class="bg-white px-6 py-3 rounded-3xl font-semibold transition hover:bg-slate-100">Daftar Wajah</button>
+            <button onclick="switchTab('rekap')" id="tab-rekap" class="bg-white px-6 py-3 rounded-3xl font-semibold transition hover:bg-slate-100">Rekap Harian</button>
+        </div>
+
+        <div id="loading" class="bg-amber-50 border border-amber-200 rounded-3xl p-4 mb-6 flex items-center gap-3">
+            <div class="text-amber-700 text-lg">⏳</div>
+            <div>
+                <p class="font-semibold text-amber-900">Memuat AI model...</p>
+                <p class="text-sm text-amber-700">Tunggu sebentar sebelum fitur wajah siap digunakan.</p>
+            </div>
+        </div>
+
+        <div class="grid xl:grid-cols-4 gap-6">
+            <div class="xl:col-span-2 bg-white rounded-[2rem] shadow-2xl p-6 border border-slate-200">
+                <div class="relative rounded-[1.5rem] overflow-hidden bg-slate-900 aspect-video shadow-inner">
+                    <video id="video" autoplay muted playsinline class="w-full h-full object-cover"></video>
+                    <canvas id="overlay" class="absolute inset-0 w-full h-full"></canvas>
+                    <div id="camera-placeholder" class="absolute inset-0 flex items-center justify-center text-white bg-slate-950/70">
+                        <div class="text-center">
+                            <div class="text-6xl mb-3">📷</div>
+                            <p class="text-lg font-semibold">Kamera belum aktif</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-5">
+                    <button id="btn-start" onclick="startCamera()" class="bg-sky-600 text-white py-3 rounded-3xl font-semibold hover:bg-sky-700">Aktifkan Kamera</button>
+                    <button id="btn-stop" onclick="stopCamera()" disabled class="bg-slate-100 text-slate-700 py-3 rounded-3xl font-semibold hover:bg-slate-200">Matikan Kamera</button>
+                    <button id="btn-capture" onclick="handleCapture()" disabled class="bg-slate-300 text-slate-500 py-3 rounded-3xl font-semibold">Kamera Mati</button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4 text-sm text-slate-700">
+                    <div id="camera-status" class="rounded-3xl bg-slate-50 p-4">Kamera: nonaktif</div>
+                    <div id="face-status" class="rounded-3xl bg-slate-50 p-4">Status wajah: menunggu</div>
+                </div>
+
+                <div class="mt-4 rounded-[1.5rem] bg-slate-50 p-4">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div class="text-sm text-slate-600">Mode Testing</div>
+                        <label class="inline-flex items-center gap-2 text-slate-700">
+                            <input type="checkbox" id="mode-test" class="w-4 h-4 rounded border-slate-300" />
+                            <span class="text-sm">Lewati batas jam 06:00-06:45</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="xl:col-span-2 space-y-6">
+                <div id="panel-absen" class="bg-white rounded-[2rem] shadow-2xl p-6 border border-slate-200">
+                    <h2 class="text-2xl font-bold mb-3">✅ Absen Masuk</h2>
+                    <div id="absen-result" class="rounded-[1.5rem] bg-slate-50 p-8 min-h-[220px] flex flex-col justify-center items-center text-center gap-3">
+                        <p class="text-slate-500">Arahkan wajah ke kamera lalu klik <span class="font-semibold text-slate-900">Scan Wajah</span>.</p>
+                        <p class="text-sm text-slate-400">Pastikan wajah terang, fokus, dan kamera aktif.</p>
+                    </div>
+                </div>
+
+                <div id="panel-daftar" class="hidden bg-white rounded-[2rem] shadow-2xl p-6 border border-slate-200">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
+                        <div>
+                            <h2 class="text-2xl font-bold">📝 Daftar Siswa Baru</h2>
+                            <p class="text-slate-500">Ambil 3 sampel wajah agar proses absen lebih akurat.</p>
+                        </div>
+                        <div class="rounded-3xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700">Terdaftar: <span id="registered-count">0</span></div>
+                    </div>
+                    <div class="grid gap-4">
+                        <input id="nama" type="text" placeholder="Nama Lengkap" class="w-full rounded-3xl border border-slate-200 px-5 py-4 outline-none focus:ring-2 focus:ring-sky-500" />
+                        <input id="kelas" type="text" placeholder="Kelas (contoh: XII RPL 1)" class="w-full rounded-3xl border border-slate-200 px-5 py-4 outline-none focus:ring-2 focus:ring-sky-500" />
+                    </div>
+                    <div class="mt-5 rounded-[1.5rem] bg-slate-50 p-4">
+                        <div class="flex items-center justify-between text-sm text-slate-600 mb-3">
+                            <span>Progress Wajah</span>
+                            <span id="daftar-progress" class="font-semibold text-slate-700">0/3</span>
+                        </div>
+                        <div class="h-3 rounded-full bg-slate-200 overflow-hidden">
+                            <div id="progress-bar" class="h-3 rounded-full bg-sky-600 transition-all" style="width:0%"></div>
+                        </div>
+                    </div>
+                    <p class="text-sm text-slate-500 mt-3">Ambil 3 foto dari sudut berbeda: depan, kiri, kanan. Tekan tombol <span class="font-semibold">Ambil Foto</span> setiap sudut.</p>
+
+                    <div class="mt-6 rounded-[1.5rem] bg-slate-50 p-4">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
+                            <div>
+                                <h3 class="font-semibold text-slate-900">Siswa Terdaftar</h3>
+                                <p class="text-sm text-slate-500">Cari nama atau kelas untuk mempercepat pencarian.</p>
+                            </div>
+                            <button onclick="renderStudentList()" class="text-sky-600 hover:underline text-sm">Refresh</button>
+                        </div>
+                        <input id="student-search" type="text" placeholder="Cari nama / kelas..." oninput="filterStudents(this.value)" class="w-full rounded-3xl border border-slate-200 px-4 py-3 mb-4 outline-none focus:ring-2 focus:ring-sky-500" />
+                        <div id="student-list" class="space-y-3 max-h-72 overflow-y-auto scrollbar-thin"></div>
+                        <div id="empty-students" class="text-center text-slate-500 py-8">Belum ada siswa terdaftar.</div>
+                    </div>
+                    <div class="mt-6 rounded-[1.5rem] bg-slate-50 p-4">
+                        <div class="flex items-center justify-between mb-3">
+                            <h4 class="font-semibold text-slate-900">Shared Photos (Guru)</h4>
+                            <div class="flex gap-2">
+                                <button id="btn-resync" onclick="resyncThumbnails()" class="rounded-3xl bg-sky-600 px-4 py-2 text-white hover:bg-sky-700 text-sm">Resync ke Server</button>
+                                <button onclick="renderUploadedList()" class="rounded-3xl border border-slate-200 px-4 py-2 text-slate-700 hover:bg-slate-100 text-sm">Refresh</button>
+                            </div>
+                        </div>
+                        <div id="uploaded-list" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+                        <p class="text-xs text-slate-500 mt-3">Foto yang berhasil diupload akan menampilkan URL yang bisa diakses guru melalui jaringan.</p>
+                    </div>
+                </div>
+
+                <div class="bg-gradient-to-r from-sky-500 via-cyan-500 to-emerald-400 text-white rounded-[2rem] shadow-2xl p-6">
+                    <h3 class="font-bold mb-4">ℹ️ Aturan & Tips</h3>
+                    <ul class="space-y-2 text-sm">
+                        <li>• Jam absen resmi: <b>06:00 - 06:45 WIB</b></li>
+                        <li>• Tepat waktu: <b>06:00 - 06:30</b></li>
+                        <li>• Terlambat: <b>06:31 - 06:45</b></li>
+                        <li>• Data tersimpan di browser dan reset manual setiap hari</li>
+                        <li>• Pastikan pencahayaan cukup untuk akurasi terbaik</li>
+                        <li>• Gunakan 1 kamera laptop per perangkat</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div id="panel-rekap" class="hidden bg-white rounded-[2rem] shadow-2xl p-6 border border-slate-200 mt-6">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
+                <div>
+                    <h2 class="text-2xl font-bold">📊 Rekap Absensi Harian</h2>
+                    <p class="text-slate-500">Lihat kehadiran per hari dan unduh laporan CSV.</p>
+                </div>
+                <div class="flex flex-wrap gap-3 items-center">
+                    <input type="date" id="tanggal-rekap" class="rounded-3xl border border-slate-200 px-4 py-3 text-slate-700" />
+                    <input id="rekap-search" type="text" placeholder="Cari nama / kelas..." oninput="filterRekap(this.value)" class="rounded-3xl border border-slate-200 px-4 py-3 text-slate-700" />
+                    <select onchange="sortRekap(this.value)" class="rounded-3xl border border-slate-200 px-4 py-3 text-slate-700">
+                        <option value="time">Urutkan: Waktu</option>
+                        <option value="name">Nama</option>
+                        <option value="status">Status</option>
+                    </select>
+                    <button onclick="exportCSV()" class="bg-emerald-600 text-white px-5 py-3 rounded-3xl hover:bg-emerald-700">Export CSV</button>
+                    <button onclick="resetTodayAttendance()" class="bg-orange-600 text-white px-5 py-3 rounded-3xl hover:bg-orange-700">Reset Hari Ini</button>
+                    <button onclick="hapusData()" class="bg-red-600 text-white px-5 py-3 rounded-3xl hover:bg-red-700">Hapus Semua</button>
+                </div>
+            </div>
+            <div class="grid md:grid-cols-4 gap-4 mb-6">
+                <div class="rounded-[1.5rem] bg-slate-50 p-5">
+                    <div class="text-sm text-slate-500">Total Siswa</div>
+                    <div id="stat-total" class="text-3xl font-bold text-slate-900 mt-3">0</div>
+                </div>
+                <div class="rounded-[1.5rem] bg-emerald-50 p-5">
+                    <div class="text-sm text-emerald-700">Sudah Absen</div>
+                    <div id="stat-hadir" class="text-3xl font-bold text-emerald-900 mt-3">0</div>
+                </div>
+                <div class="rounded-[1.5rem] bg-orange-50 p-5">
+                    <div class="text-sm text-orange-700">Belum Absen</div>
+                    <div id="stat-belum" class="text-3xl font-bold text-orange-900 mt-3">0</div>
+                </div>
+                <div class="rounded-[1.5rem] bg-red-50 p-5">
+                    <div class="text-sm text-red-700">Terlambat</div>
+                    <div id="stat-terlambat" class="text-3xl font-bold text-red-900 mt-3">0</div>
+                </div>
+            </div>
+            <div class="overflow-x-auto rounded-[1.5rem] border border-slate-200">
+                <table class="w-full min-w-[900px] text-left">
+                    <thead class="bg-slate-100 text-slate-600">
+                        <tr>
+                            <th class="p-4">Foto</th>
+                            <th class="p-4">Nama</th>
+                            <th class="p-4">Kelas</th>
+                            <th class="p-4">Jam</th>
+                            <th class="p-4">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabel-rekap"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-edit" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 p-4">
+        <div class="w-full max-w-xl rounded-[2rem] bg-white p-6 shadow-2xl">
+            <div class="flex items-center justify-between mb-5">
+                <div>
+                    <h3 class="text-2xl font-bold">Edit Data Siswa</h3>
+                    <p class="text-sm text-slate-500">Perbarui nama dan kelas siswa terdaftar.</p>
+                </div>
+                <button onclick="closeEditModal()" class="text-slate-500 hover:text-slate-900">Batal</button>
+            </div>
+            <div class="grid gap-4">
+                <input id="edit-name" type="text" placeholder="Nama Lengkap" class="w-full rounded-3xl border border-slate-200 px-5 py-4 outline-none focus:ring-2 focus:ring-sky-500" />
+                <input id="edit-class" type="text" placeholder="Kelas" class="w-full rounded-3xl border border-slate-200 px-5 py-4 outline-none focus:ring-2 focus:ring-sky-500" />
+            </div>
+            <div class="mt-6 flex justify-end gap-3">
+                <button onclick="closeEditModal()" class="rounded-3xl border border-slate-200 px-5 py-3 text-slate-700 hover:bg-slate-100">Batal</button>
+                <button onclick="saveEditStudent()" class="rounded-3xl bg-sky-600 px-5 py-3 text-white hover:bg-sky-700">Simpan</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/';
+// URL of the optional image upload server (change if server runs on another host)
+const UPLOAD_URL = 'http://localhost:3000/upload';
+let video = document.getElementById('video');
+let overlay = document.getElementById('overlay');
+let stream = null;
+let students = JSON.parse(localStorage.getItem('smk_students') || '[]');
+let modelsReady = false;
+let editingStudentId = null;
+let rekapSearch = '';
+let rekapSort = 'time';
+let currentDateString = new Date(new Date().toLocaleString('en-US', {timeZone: 'Asia/Jakarta'})).toISOString().split('T')[0];
+
+let currentTab = 'absen';
+let daftarDescriptors = [];
+let detectInterval = null;
+let studentFilter = '';
+
+function updateWIB() {
+    const now = new Date(new Date().toLocaleString('en-US', {timeZone: 'Asia/Jakarta'}));
+    const timeStr = now.toLocaleTimeString('id-ID', {hour12:false});
+    const dateStr = now.toLocaleDateString('id-ID', {weekday:'long', year:'numeric', month:'long', day:'numeric'});
+    document.getElementById('wib-time').textContent = timeStr + ' WIB';
+    document.getElementById('wib-date').textContent = dateStr;
+    const h = now.getHours(), m = now.getMinutes();
+    const statusEl = document.getElementById('status-jam');
+    const inWindow = (h === 6 && m >= 0 && m <= 45);
+    if (inWindow) {
+        statusEl.textContent = '✓ JAM ABSEN AKTIF';
+        statusEl.className = 'mt-1 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700';
+    } else if (h < 6) {
+        statusEl.textContent = 'Belum buka';
+        statusEl.className = 'mt-1 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600';
+    } else {
+        statusEl.textContent = 'Jam absen tutup';
+        statusEl.className = 'mt-1 px-3 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700';
+    }
+}
+setInterval(updateWIB, 1000); updateWIB();
+
+async function loadModels() {
+    try {
+        await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+        document.getElementById('load-status').textContent = '33%';
+        await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+        document.getElementById('load-status').textContent = '66%';
+        await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+        document.getElementById('load-status').textContent = '100%';
+        document.getElementById('loading').classList.add('hidden');
+        modelsReady = true;
+    } catch (error) {
+        document.getElementById('load-status').textContent = 'Gagal';
+        document.getElementById('loading').classList.remove('hidden');
+        document.getElementById('loading').classList.add('bg-red-50', 'border-red-200');
+        document.getElementById('loading').innerHTML = `<p class="text-red-800">❌ Gagal memuat AI model. Cek koneksi atau ulangi halaman.<br><span class="text-sm text-red-600">${error.message}</span></p>`;
+        console.error('Model load error:', error);
+    }
+}
+loadModels();
+
+function updateCameraStatus(ready = false, faces = 0) {
+    const cameraStatus = document.getElementById('camera-status');
+    cameraStatus.textContent = ready ? 'Kamera: aktif' : 'Kamera: nonaktif';
+    cameraStatus.className = `rounded-3xl p-4 ${ready ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-600'}`;
+    const faceStatus = document.getElementById('face-status');
+    faceStatus.textContent = faces > 0 ? `Wajah terdeteksi (${faces})` : 'Status wajah: menunggu';
+    faceStatus.className = `rounded-3xl p-4 ${faces > 0 ? 'bg-sky-50 text-sky-700' : 'bg-slate-50 text-slate-600'}`;
+}
+
+function showCameraError(message) {
+    const placeholder = document.getElementById('camera-placeholder');
+    placeholder.classList.remove('hidden');
+    placeholder.innerHTML = `<div class="text-center px-4"><div class="text-6xl mb-3">⚠️</div><p class="text-lg font-semibold">${message}</p><p class="text-sm text-slate-200 mt-2">Gunakan browser Chrome/Edge dan buka lewat https atau localhost. Periksa izin kamera di browser.</p></div>`;
+    const cameraStatus = document.getElementById('camera-status');
+    cameraStatus.textContent = 'Gagal akses kamera';
+    cameraStatus.className = 'rounded-3xl p-4 bg-red-50 text-red-700';
+    document.getElementById('btn-start').disabled = false;
+    document.getElementById('btn-stop').disabled = true;
+    document.getElementById('btn-capture').disabled = true;
+}
+
+async function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showCameraError('Browser tidak mendukung akses kamera.');
+        return;
+    }
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } });
+        video.srcObject = stream;
+        document.getElementById('camera-placeholder').classList.add('hidden');
+        document.getElementById('btn-start').textContent = 'Kamera Aktif';
+        document.getElementById('btn-start').disabled = true;
+        document.getElementById('btn-stop').disabled = false;
+        document.getElementById('btn-capture').disabled = !modelsReady;
+        updateCaptureButton();
+        if (!modelsReady) {
+            showResult('absen-result', '⚠️ Kamera aktif, tapi AI model belum siap. Tunggu beberapa detik lalu coba lagi.', 'bg-yellow-50 text-yellow-700');
+        }
+        updateCameraStatus(true, 0);
+        detectLoop();
+    } catch (error) {
+        const message = error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError'
+            ? 'Izin kamera ditolak. Izinkan akses kamera di browser.'
+            : error.name === 'NotFoundError' || error.name === 'NotReadableError'
+                ? 'Tidak menemukan kamera. Pastikan perangkat kamera terpasang.'
+                : error.message;
+        showCameraError(message);
+    }
+}
+
+function stopCamera() {
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    stream = null;
+    video.srcObject = null;
+    document.getElementById('camera-placeholder').classList.remove('hidden');
+    document.getElementById('btn-start').textContent = 'Aktifkan Kamera';
+    document.getElementById('btn-start').disabled = false;
+    document.getElementById('btn-stop').disabled = true;
+    document.getElementById('btn-capture').disabled = true;
+    updateCameraStatus(false, 0);
+    if (detectInterval) {
+        clearInterval(detectInterval);
+        detectInterval = null;
+    }
+    const ctx = overlay.getContext('2d');
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+}
+
+function updateCaptureButton() {
+    const btn = document.getElementById('btn-capture');
+    if (currentTab === 'daftar') {
+        btn.textContent = `Ambil Foto (${daftarDescriptors.length + 1}/3)`;
+        btn.className = 'flex-1 bg-sky-600 text-white py-3 rounded-3xl font-semibold hover:bg-sky-700';
+    } else {
+        btn.textContent = 'Scan Wajah';
+        btn.className = 'flex-1 bg-emerald-600 text-white py-3 rounded-3xl font-semibold hover:bg-emerald-700';
+    }
+}
+
+function detectLoop() {
+    if (!video.srcObject) return;
+    const displaySize = { width: video.videoWidth, height: video.videoHeight };
+    faceapi.matchDimensions(overlay, displaySize);
+    detectInterval = setInterval(async () => {
+        if (!video.srcObject) return;
+        const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks();
+        const resized = faceapi.resizeResults(detections, displaySize);
+        const ctx = overlay.getContext('2d');
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+        if (resized.length) faceapi.draw.drawDetections(overlay, resized);
+        updateCameraStatus(true, resized.length);
+    }, 250);
+}
+
+function switchTab(tab) {
+    currentTab = tab;
+    document.querySelectorAll('[id^="tab-"]').forEach(button => button.className = 'bg-white px-6 py-3 rounded-3xl font-semibold transition hover:bg-slate-100');
+    document.getElementById('tab-' + tab).className = 'tab-active px-6 py-3 rounded-3xl font-semibold transition';
+    document.getElementById('panel-daftar').classList.toggle('hidden', tab !== 'daftar');
+    document.getElementById('panel-absen').classList.toggle('hidden', tab !== 'absen');
+    document.getElementById('panel-rekap').classList.toggle('hidden', tab !== 'rekap');
+    updateCaptureButton();
+    if (tab === 'rekap') loadRekap();
+    if (tab === 'daftar') renderStudentList();
+}
+
+async function handleCapture() {
+    if (!video.srcObject) return alert('Aktifkan kamera dulu');
+    if (!modelsReady) {
+        showResult('absen-result', '⚠️ AI model belum siap. Tunggu beberapa detik.', 'bg-yellow-50 text-yellow-700');
+        return;
+    }
+    const detection = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({inputSize:320}))
+        .withFaceLandmarks().withFaceDescriptor();
+    if (!detection) {
+        showResult('absen-result', '❌ Wajah tidak terdeteksi', 'bg-red-50 text-red-700');
+        return;
+    }
+    if (currentTab === 'daftar') {
+        handleDaftar(detection.descriptor);
+    } else {
+        handleAbsen(detection.descriptor);
+    }
+}
+
+function captureSnapshot() {
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = video.videoWidth;
+    tempCanvas.height = video.videoHeight;
+    const ctx = tempCanvas.getContext('2d');
+    ctx.translate(tempCanvas.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+    return tempCanvas.toDataURL('image/jpeg', 0.75);
+}
+
+async function handleDaftar(descriptor) {
+    const nama = document.getElementById('nama').value.trim();
+    const kelas = document.getElementById('kelas').value.trim();
+    if (!nama || !kelas) return alert('Isi nama dan kelas dulu!');
+    daftarDescriptors.push(Array.from(descriptor));
+    const progress = daftarDescriptors.length;
+    document.getElementById('daftar-progress').textContent = `${progress}/3`;
+    document.getElementById('progress-bar').style.width = `${(progress/3)*100}%`;
+    updateCaptureButton();
+    showResult('absen-result', `✓ Foto ${progress} tersimpan`, 'bg-sky-50 text-sky-700');
+    if (progress === 3) {
+        const avgDescriptor = averageDescriptors(daftarDescriptors);
+        const thumbnail = captureSnapshot();
+        // Try to upload thumbnail to server; fallback to data URL when upload fails
+        let savedThumb = thumbnail;
+        try {
+            const uploaded = await uploadImage(thumbnail);
+            if (uploaded) savedThumb = uploaded;
+        } catch (e) {
+            console.warn('Upload failed, storing dataURL locally', e);
+        }
+        students.push({
+            id: Date.now(),
+            nama,
+            kelas,
+            descriptor: avgDescriptor,
+            thumbnail: savedThumb,
+            createdAt: new Date().toISOString()
+        });
+        localStorage.setItem('smk_students', JSON.stringify(students));
+        showResult('absen-result', `✅ ${nama} berhasil didaftarkan!`, 'bg-emerald-50 text-emerald-700');
+        document.getElementById('nama').value = '';
+        document.getElementById('kelas').value = '';
+        daftarDescriptors = [];
+        document.getElementById('daftar-progress').textContent = '0/3';
+        document.getElementById('progress-bar').style.width = '0%';
+        updateCaptureButton();
+        renderStudentList();
+    }
+}
+
+async function uploadImage(dataUrl) {
+    if (!UPLOAD_URL) return null;
+    try {
+        const res = await fetch(UPLOAD_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image: dataUrl })
+        });
+        if (!res.ok) throw new Error('Upload failed');
+        const json = await res.json();
+        return json.url || null;
+    } catch (err) {
+        console.warn('uploadImage error', err);
+        return null;
+    }
+}
+
+function averageDescriptors(descs) {
+    const len = descs[0].length;
+    const avg = new Array(len).fill(0);
+    descs.forEach(arr => arr.forEach((value, index) => avg[index] += value));
+    return avg.map(value => value / descs.length);
+}
+
+function handleAbsen(descriptor) {
+    const now = new Date(new Date().toLocaleString('en-US', {timeZone: 'Asia/Jakarta'}));
+    const h = now.getHours(), m = now.getMinutes();
+    const inWindow = (h === 6 && m >= 0 && m <= 45);
+    const testMode = document.getElementById('mode-test').checked;
+    if (!inWindow && !testMode) {
+        showResult('absen-result', '⏰ Diluar jam absen (06:00-06:45 WIB)', 'bg-red-50 text-red-700');
+        return;
+    }
+    if (students.length === 0) {
+        showResult('absen-result', 'Belum ada siswa terdaftar', 'bg-yellow-50 text-yellow-700');
+        return;
+    }
+    let bestMatch = null;
+    let bestDist = 0.6;
+    students.forEach(student => {
+        const dist = faceapi.euclideanDistance(descriptor, new Float32Array(student.descriptor));
+        if (dist < bestDist) {
+            bestDist = dist;
+            bestMatch = student;
+        }
+    });
+    if (!bestMatch) {
+        showResult('absen-result', '❌ Wajah tidak dikenal. Daftar dulu!', 'bg-red-50 text-red-700');
+        return;
+    }
+    const today = now.toISOString().split('T')[0];
+    const key = `absen_${today}`;
+    const absensi = JSON.parse(localStorage.getItem(key) || '[]');
+    if (absensi.find(item => item.id === bestMatch.id)) {
+        showResult('absen-result', `⚠️ ${bestMatch.nama} sudah absen hari ini`, 'bg-yellow-50 text-yellow-700');
+        return;
+    }
+    const jam = now.toLocaleTimeString('id-ID', {hour12:false});
+    const status = (h < 6 || (h === 6 && m <= 30)) ? 'Tepat Waktu' : 'Terlambat';
+    absensi.push({
+        id: bestMatch.id,
+        nama: bestMatch.nama,
+        kelas: bestMatch.kelas,
+        jam,
+        status,
+        thumbnail: bestMatch.thumbnail || '',
+        timestamp: now.getTime()
+    });
+    localStorage.setItem(key, JSON.stringify(absensi));
+    const confidence = Math.round((1 - bestDist) * 100);
+    showResult('absen-result', `
+        <div class="w-full max-w-md mx-auto">
+            <div class="text-5xl mb-4">✅</div>
+            <div class="text-2xl font-bold mb-2">${bestMatch.nama}</div>
+            <div class="text-slate-600 mb-4">${bestMatch.kelas}</div>
+            <div class="inline-flex items-center justify-center gap-2 rounded-full bg-slate-100 px-4 py-2 text-slate-700 mb-3">Kecocokan: <span class="font-semibold">${confidence}%</span></div>
+            <div class="inline-flex items-center justify-center gap-2 rounded-full ${status === 'Tepat Waktu' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700'} px-4 py-2 text-sm">${status} • ${jam}</div>
+        </div>
+    `, 'bg-white shadow-inner');
+}
+
+function showResult(id, html, cls) {
+    const el = document.getElementById(id);
+    el.className = `rounded-[1.5rem] p-8 min-h-[220px] flex flex-col justify-center items-center text-center ${cls}`;
+    el.innerHTML = html;
+}
+
+function renderStudentList() {
+    const container = document.getElementById('student-list');
+    const empty = document.getElementById('empty-students');
+    const count = document.getElementById('registered-count');
+    count.textContent = students.length;
+    if (students.length === 0) {
+        container.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+    }
+    empty.classList.add('hidden');
+    container.innerHTML = '';
+    const filtered = students.filter(student => {
+        return student.nama.toLowerCase().includes(studentFilter) || student.kelas.toLowerCase().includes(studentFilter);
+    }).reverse();
+    if (filtered.length === 0) {
+        container.innerHTML = '';
+        empty.textContent = studentFilter ? 'Tidak ditemukan hasil pencarian.' : 'Belum ada siswa terdaftar.';
+        empty.classList.remove('hidden');
+        return;
+    }
+    filtered.forEach(student => {
+        const item = document.createElement('div');
+        item.className = 'flex items-center gap-3 rounded-[1.5rem] border border-slate-200 p-3 bg-white shadow-sm';
+        item.innerHTML = `
+            <img src="${student.thumbnail || ''}" alt="Foto ${student.nama}" class="w-16 h-16 rounded-3xl object-cover bg-slate-100" />
+            <div class="min-w-0 flex-1">
+                <div class="font-semibold text-slate-900 truncate">${student.nama}</div>
+                <div class="text-xs text-slate-500 truncate">${student.kelas}</div>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="openEditModal(${student.id})" class="rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200">Edit</button>
+                <button onclick="deleteStudent(${student.id})" class="rounded-full bg-red-50 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-100">Hapus</button>
+            </div>
+        `;
+        container.appendChild(item);
+    });
+}
+
+function renderUploadedList() {
+    const container = document.getElementById('uploaded-list');
+    container.innerHTML = '';
+    if (!students || students.length === 0) {
+        container.innerHTML = '<div class="text-sm text-slate-500">Belum ada foto</div>';
+        return;
+    }
+    students.forEach(s => {
+        const div = document.createElement('div');
+        const thumb = s.thumbnail || '';
+        const isUrl = thumb && !thumb.startsWith('data:');
+        div.className = 'p-2 bg-white rounded-lg border border-slate-100 flex flex-col items-center text-center';
+        div.innerHTML = `
+            <img src="${thumb}" class="w-24 h-24 rounded-md object-cover mb-2 bg-slate-100" />
+            <div class="text-xs font-semibold text-slate-900 truncate">${s.nama}</div>
+            <div class="text-xxs text-slate-500 truncate">${s.kelas}</div>
+            <div class="text-xs mt-2">${isUrl ? `<a href="${thumb}" target="_blank" class="text-sky-600 hover:underline">Lihat URL</a>` : '<span class="text-slate-400">Local only</span>'}</div>
+        `;
+        container.appendChild(div);
+    });
+}
+
+async function resyncThumbnails() {
+    if (!UPLOAD_URL) return alert('Tidak ada UPLOAD_URL terkonfigurasi.');
+    document.getElementById('btn-resync').disabled = true;
+    let updated = 0;
+    for (let i = 0; i < students.length; i++) {
+        const s = students[i];
+        if (!s.thumbnail || !s.thumbnail.startsWith('data:')) continue; // already a URL
+        try {
+            const url = await uploadImage(s.thumbnail);
+            if (url) {
+                students[i].thumbnail = url;
+                updated++;
+            }
+        } catch (e) {
+            console.warn('Resync fail for', s.nama, e);
+        }
+    }
+    localStorage.setItem('smk_students', JSON.stringify(students));
+    renderUploadedList();
+    renderStudentList();
+    document.getElementById('btn-resync').disabled = false;
+    alert(`Resync selesai. ${updated} foto terupload.`);
+}
+
+function editStudent(id) {
+    openEditModal(id);
+}
+
+function openEditModal(id) {
+    const student = students.find(s => s.id === id);
+    if (!student) return;
+    editingStudentId = id;
+    document.getElementById('edit-name').value = student.nama;
+    document.getElementById('edit-class').value = student.kelas;
+    document.getElementById('modal-edit').classList.remove('hidden');
+}
+
+function closeEditModal() {
+    document.getElementById('modal-edit').classList.add('hidden');
+    editingStudentId = null;
+}
+
+function saveEditStudent() {
+    const nama = document.getElementById('edit-name').value.trim();
+    const kelas = document.getElementById('edit-class').value.trim();
+    if (!nama || !kelas) return alert('Nama dan kelas tidak boleh kosong.');
+    const student = students.find(s => s.id === editingStudentId);
+    if (!student) return;
+    student.nama = nama;
+    student.kelas = kelas;
+    localStorage.setItem('smk_students', JSON.stringify(students));
+    renderStudentList();
+    if (currentTab === 'rekap') loadRekap();
+    closeEditModal();
+}
+
+function deleteStudent(id) {
+    if (!confirm('Hapus siswa ini dari daftar?')) return;
+    students = students.filter(s => s.id !== id);
+    localStorage.setItem('smk_students', JSON.stringify(students));
+    renderStudentList();
+    if (currentTab === 'rekap') loadRekap();
+}
+
+function filterStudents(text) {
+    studentFilter = text.toLowerCase();
+    renderStudentList();
+}
+
+function filterRekap(text) {
+    rekapSearch = text.toLowerCase();
+    loadRekap();
+}
+
+function sortRekap(value) {
+    rekapSort = value;
+    loadRekap();
+}
+
+function resetTodayAttendance() {
+    const today = document.getElementById('tanggal-rekap').value;
+    if (!confirm('Reset absensi hari ini? Data hari ini akan dibersihkan.')) return;
+    localStorage.removeItem(`absen_${today}`);
+    loadRekap();
+}
+
+function loadRekap() {
+    const input = document.getElementById('tanggal-rekap');
+    if (!input.value) {
+        input.value = currentDateString;
+    }
+    input.onchange = () => {
+        currentDateString = input.value;
+        loadRekap();
+    };
+    const key = `absen_${input.value}`;
+    let absensi = JSON.parse(localStorage.getItem(key) || '[]');
+    const late = absensi.filter(item => item.status === 'Terlambat').length;
+    document.getElementById('stat-total').textContent = students.length;
+    document.getElementById('stat-hadir').textContent = absensi.length;
+    document.getElementById('stat-belum').textContent = Math.max(0, students.length - absensi.length);
+    document.getElementById('stat-terlambat').textContent = late;
+    const tbody = document.getElementById('tabel-rekap');
+    tbody.innerHTML = '';
+
+    if (rekapSearch) {
+        absensi = absensi.filter(item => item.nama.toLowerCase().includes(rekapSearch) || item.kelas.toLowerCase().includes(rekapSearch));
+    }
+    if (rekapSort === 'name') {
+        absensi.sort((a, b) => a.nama.localeCompare(b.nama));
+    } else if (rekapSort === 'status') {
+        absensi.sort((a, b) => a.status.localeCompare(b.status));
+    } else {
+        absensi.sort((a, b) => a.timestamp - b.timestamp);
+    }
+
+    if (absensi.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center p-8 text-slate-500">Belum ada absensi tanggal ini</td></tr>`;
+        return;
+    }
+    absensi.forEach(a => {
+        tbody.innerHTML += `
+            <tr class="border-b hover:bg-slate-50">
+                <td class="p-4"><img src="${a.thumbnail || ''}" alt="${a.nama}" class="w-12 h-12 rounded-2xl object-cover bg-slate-100" /></td>
+                <td class="p-4 font-medium text-slate-900">${a.nama}</td>
+                <td class="p-4 text-slate-600">${a.kelas}</td>
+                <td class="p-4 font-mono text-slate-700">${a.jam}</td>
+                <td class="p-4"><span class="inline-flex items-center rounded-full px-3 py-1 text-xs ${a.status === 'Tepat Waktu' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700'}">${a.status}</span></td>
+            </tr>
+        `;
+    });
+}
+
+function exportCSV() {
+    const tanggal = document.getElementById('tanggal-rekap').value;
+    const absensi = JSON.parse(localStorage.getItem(`absen_${tanggal}`) || '[]');
+    if (absensi.length === 0) return alert('Tidak ada data');
+    let csv = 'Nama,Kelas,Jam,Status,Tanggal\n';
+    absensi.forEach(item => {
+        csv += `"${item.nama}","${item.kelas}","${item.jam}","${item.status}","${tanggal}"\n`;
+    });
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `absensi-${tanggal}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+function hapusData() {
+    if (!confirm('Hapus SEMUA data siswa dan absensi? Tidak bisa dibatalkan!')) return;
+    localStorage.removeItem('smk_students');
+    Object.keys(localStorage).forEach(key => { if (key.startsWith('absen_')) localStorage.removeItem(key); });
+    students = [];
+    renderStudentList();
+    loadRekap();
+    alert('Data dihapus');
+    location.reload();
+}
+
+document.getElementById('tanggal-rekap').value = currentDateString;
+renderStudentList();
+setInterval(() => {
+    const nowDate = new Date(new Date().toLocaleString('en-US', {timeZone: 'Asia/Jakarta'})).toISOString().split('T')[0];
+    if (nowDate !== currentDateString) {
+        currentDateString = nowDate;
+        document.getElementById('tanggal-rekap').value = currentDateString;
+        rekapSearch = '';
+        document.getElementById('rekap-search').value = '';
+        loadRekap();
+    }
+}, 60000);
+</script>
+</body>
+</html>
