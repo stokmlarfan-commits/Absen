@@ -214,6 +214,13 @@
                     <tbody id="tabel-rekap"></tbody>
                 </table>
             </div>
+
+            <div class="mt-6 rounded-[1.5rem] bg-gradient-to-br from-sky-50 to-cyan-50 border border-sky-200 p-6">
+                <h3 class="text-xl font-bold text-slate-900 mb-4">📸 Galeri Foto Absensi</h3>
+                <p class="text-sm text-slate-600 mb-4">Lihat dan download semua foto absensi yang sudah diupload hari ini.</p>
+                <div id="gallery-container" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3"></div>
+                <div id="gallery-empty" class="text-center py-8 text-slate-500">Belum ada foto diupload hari ini</div>
+            </div>
         </div>
     </div>
 
@@ -450,7 +457,7 @@ async function handleDaftar(descriptor) {
         // Try to upload thumbnail to server; fallback to data URL when upload fails
         let savedThumb = thumbnail;
         try {
-            const uploaded = await uploadImage(thumbnail);
+            const uploaded = await uploadImage(thumbnail, nama);
             if (uploaded) savedThumb = uploaded;
         } catch (e) {
             console.warn('Upload failed, storing dataURL locally', e);
@@ -475,13 +482,14 @@ async function handleDaftar(descriptor) {
     }
 }
 
-async function uploadImage(dataUrl) {
+async function uploadImage(dataUrl, nama = null) {
     if (!UPLOAD_URL) return null;
     try {
+        const today = new Date(new Date().toLocaleString('en-US', {timeZone: 'Asia/Jakarta'})).toISOString().split('T')[0];
         const res = await fetch(UPLOAD_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ image: dataUrl })
+            body: JSON.stringify({ image: dataUrl, date: today, nama: nama || 'unknown' })
         });
         if (!res.ok) throw new Error('Upload failed');
         const json = await res.json();
@@ -623,6 +631,38 @@ function renderUploadedList() {
     });
 }
 
+async function loadAttendanceGallery() {
+    const tanggal = document.getElementById('tanggal-rekap').value;
+    const container = document.getElementById('gallery-container');
+    const empty = document.getElementById('gallery-empty');
+    container.innerHTML = '';
+    empty.classList.add('hidden');
+    try {
+        const res = await fetch(`${UPLOAD_URL.replace('/upload', '')}/api/attendance-images/${tanggal}`);
+        const json = await res.json();
+        if (!json.images || json.images.length === 0) {
+            container.innerHTML = '';
+            empty.classList.remove('hidden');
+            return;
+        }
+        json.images.forEach(img => {
+            const div = document.createElement('div');
+            div.className = 'relative group';
+            div.innerHTML = `
+                <img src="${img.url}" alt="${img.filename}" class="w-full aspect-square rounded-lg object-cover bg-slate-100 hover:opacity-80 transition cursor-pointer" onclick="window.open('${img.url}')" />
+                <div class="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/40 rounded-lg transition flex items-center justify-center opacity-0 group-hover:opacity-100">
+                    <a href="${img.url}" download class="bg-white text-slate-900 px-3 py-2 rounded-full text-xs font-semibold">Download</a>
+                </div>
+                <p class="text-xs text-slate-600 mt-1 truncate text-center">${img.filename}</p>
+            `;
+            container.appendChild(div);
+        });
+    } catch (e) {
+        console.warn('Gallery load failed', e);
+        empty.classList.remove('hidden');
+    }
+}
+
 async function resyncThumbnails() {
     if (!UPLOAD_URL) return alert('Tidak ada UPLOAD_URL terkonfigurasi.');
     document.getElementById('btn-resync').disabled = true;
@@ -631,7 +671,7 @@ async function resyncThumbnails() {
         const s = students[i];
         if (!s.thumbnail || !s.thumbnail.startsWith('data:')) continue; // already a URL
         try {
-            const url = await uploadImage(s.thumbnail);
+            const url = await uploadImage(s.thumbnail, s.nama);
             if (url) {
                 students[i].thumbnail = url;
                 updated++;
@@ -741,19 +781,21 @@ function loadRekap() {
 
     if (absensi.length === 0) {
         tbody.innerHTML = `<tr><td colspan="5" class="text-center p-8 text-slate-500">Belum ada absensi tanggal ini</td></tr>`;
-        return;
+    } else {
+        absensi.forEach(a => {
+            tbody.innerHTML += `
+                <tr class="border-b hover:bg-slate-50">
+                    <td class="p-4"><img src="${a.thumbnail || ''}" alt="${a.nama}" class="w-12 h-12 rounded-2xl object-cover bg-slate-100" /></td>
+                    <td class="p-4 font-medium text-slate-900">${a.nama}</td>
+                    <td class="p-4 text-slate-600">${a.kelas}</td>
+                    <td class="p-4 font-mono text-slate-700">${a.jam}</td>
+                    <td class="p-4"><span class="inline-flex items-center rounded-full px-3 py-1 text-xs ${a.status === 'Tepat Waktu' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700'}">${a.status}</span></td>
+                </tr>
+            `;
+        });
     }
-    absensi.forEach(a => {
-        tbody.innerHTML += `
-            <tr class="border-b hover:bg-slate-50">
-                <td class="p-4"><img src="${a.thumbnail || ''}" alt="${a.nama}" class="w-12 h-12 rounded-2xl object-cover bg-slate-100" /></td>
-                <td class="p-4 font-medium text-slate-900">${a.nama}</td>
-                <td class="p-4 text-slate-600">${a.kelas}</td>
-                <td class="p-4 font-mono text-slate-700">${a.jam}</td>
-                <td class="p-4"><span class="inline-flex items-center rounded-full px-3 py-1 text-xs ${a.status === 'Tepat Waktu' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700'}">${a.status}</span></td>
-            </tr>
-        `;
-    });
+    // Load gallery
+    loadAttendanceGallery();
 }
 
 function exportCSV() {
